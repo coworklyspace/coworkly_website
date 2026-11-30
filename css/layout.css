@@ -125,6 +125,7 @@
   background: linear-gradient(180deg, rgba(18,4,0,0.25) 0%, rgba(18,4,0,0.82) 100%);
 }
 .page-hero .copy { position: relative; z-index: 1; max-width: var(--max); width: 100%; margin: 0 auto; }
+.page-hero--center .copy { text-align: center; }
 
 .title-hover .title-part {
   display: inline-block;
