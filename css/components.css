@@ -33,7 +33,8 @@
 }
 .card h3 { font-size: 26px; }
 .card p { color: var(--ink-soft); font-size: 14px; }
-button.card {
+button.card,
+button.story-panel {
   display: block;
   width: 100%;
   padding: 0;
@@ -42,7 +43,11 @@ button.card {
   text-align: left;
   cursor: zoom-in;
 }
-.card--zoom::after {
+button.story-panel {
+  border: 0;
+  background: transparent;
+}
+[data-lightbox-item]::after {
   content: "View";
   position: absolute;
   top: 14px;
@@ -62,8 +67,8 @@ button.card {
   transition: opacity 0.25s ease, transform 0.25s ease;
   pointer-events: none;
 }
-.card--zoom:hover::after,
-.card--zoom:focus-visible::after {
+[data-lightbox-item]:hover::after,
+[data-lightbox-item]:focus-visible::after {
   opacity: 1;
   transform: translateY(0);
 }

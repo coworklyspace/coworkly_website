@@ -1,11 +1,30 @@
-export function initLightbox() {
-  const grid = document.querySelector("[data-lightbox-grid]");
-  const root = document.querySelector("[data-lightbox]");
-  if (!grid || !root) return;
+const LIGHTBOX_HTML = `
+  <div class="lightbox" data-lightbox aria-hidden="true" role="dialog" aria-modal="true" aria-label="Enlarged image">
+    <button type="button" class="lightbox__close" data-lightbox-close aria-label="Close">Close</button>
+    <button type="button" class="lightbox__nav lightbox__nav--prev" data-lightbox-prev aria-label="Previous image">‹</button>
+    <figure class="lightbox__stage">
+      <img data-lightbox-img alt="">
+      <figcaption>
+        <strong data-lightbox-title></strong>
+        <span data-lightbox-caption></span>
+      </figcaption>
+    </figure>
+    <button type="button" class="lightbox__nav lightbox__nav--next" data-lightbox-next aria-label="Next image">›</button>
+  </div>
+`;
 
-  const items = [...grid.querySelectorAll("[data-lightbox-item]")];
+function ensureLightbox() {
+  let root = document.querySelector("[data-lightbox]");
+  if (root) return root;
+  document.body.insertAdjacentHTML("beforeend", LIGHTBOX_HTML.trim());
+  return document.querySelector("[data-lightbox]");
+}
+
+export function initLightbox() {
+  const items = [...document.querySelectorAll("[data-lightbox-item]")];
   if (!items.length) return;
 
+  const root = ensureLightbox();
   const img = root.querySelector("[data-lightbox-img]");
   const title = root.querySelector("[data-lightbox-title]");
   const caption = root.querySelector("[data-lightbox-caption]");
@@ -19,7 +38,7 @@ export function initLightbox() {
   const show = (i) => {
     index = (i + items.length) % items.length;
     const item = items[index];
-    img.src = item.dataset.src || "";
+    img.src = item.dataset.src || item.querySelector("img")?.src || "";
     img.alt = item.querySelector("img")?.alt || item.dataset.title || "";
     title.textContent = item.dataset.title || "";
     caption.textContent = item.dataset.caption || "";
