@@ -121,13 +121,27 @@
         <p class="kicker">The rooms</p>
         <h2>Named spaces with a job to do.</h2>
         <p class="lede">Glass, murals, and desks that already know your name.</p>
-        <div class="space-grid">
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/udaan.jpg" alt="Udaan open workspace"><div class="meta"><h3>UDAAN</h3><p>Where Ideas Begin</p></div></a>
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/lakshya.jpg" alt="Lakshya cabin" style="object-position:center 30%"><div class="meta"><h3>LAKSHYA</h3><p>Where Focus Creates Impact</p></div></a>
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/manthan.jpg" alt="Manthan meeting room"><div class="meta"><h3>MANTHAN</h3><p>Where Ideas Evolve</p></div></a>
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/charcha.jpg" alt="Charcha meeting room"><div class="meta"><h3>CHARCHA</h3><p>Where Ideas Are Discussed</p></div></a>
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/drishthi.jpg" alt="Drishthi cabin"><div class="meta"><h3>DRISHTHI</h3><p>Think outside the box</p></div></a>
-          <a class="card" href="spaces.html"><img loading="lazy" decoding="async" src="assets/spaces/samvad.jpg" alt="Samvad meeting room door"><div class="meta"><h3>SAMVAD</h3><p>Where conversations create clarity</p></div></a>
+        <div class="space-grid" data-lightbox-grid>
+          <button type="button" class="card card--zoom" data-lightbox-item data-src="assets/spaces/udaan.jpg" data-title="UDAAN" data-caption="Where Ideas Begin" aria-label="View Udaan image larger">
+            <img loading="lazy" decoding="async" src="assets/spaces/udaan.jpg" alt="Udaan open workspace">
+            <div class="meta"><h3>UDAAN</h3><p>Where Ideas Begin</p></div>
+          </button>
+          <button type="button" class="card card--zoom" data-lightbox-item data-src="assets/spaces/lakshya.jpg" data-title="LAKSHYA" data-caption="Where Focus Creates Impact" aria-label="View Lakshya image larger">
+            <img loading="lazy" decoding="async" src="assets/spaces/lakshya.jpg" alt="Lakshya cabin" style="object-position:center 30%">
+            <div class="meta"><h3>LAKSHYA</h3><p>Where Focus Creates Impact</p></div>
+          </button>
+          <button type="button" class="card card--zoom" data-lightbox-item data-src="assets/spaces/nirmaan.jpg" data-title="NIRMAAN" data-caption="Build the future" aria-label="View Nirmaan image larger">
+            <img loading="lazy" decoding="async" src="assets/spaces/nirmaan.jpg" alt="Nirmaan cabin">
+            <div class="meta"><h3>NIRMAAN</h3><p>Build the future</p></div>
+          </button>
+          <button type="button" class="card card--zoom" data-lightbox-item data-src="assets/spaces/drishthi.jpg" data-title="DRISHTHI" data-caption="Think outside the box" aria-label="View Drishthi image larger">
+            <img loading="lazy" decoding="async" src="assets/spaces/drishthi.jpg" alt="Drishthi cabin">
+            <div class="meta"><h3>DRISHTHI</h3><p>Think outside the box</p></div>
+          </button>
+          <button type="button" class="card card--zoom" data-lightbox-item data-src="assets/spaces/samvad.jpg" data-title="SAMVAD" data-caption="Where conversations create clarity" aria-label="View Samvad image larger">
+            <img loading="lazy" decoding="async" src="assets/spaces/samvad.jpg" alt="Samvad meeting room door">
+            <div class="meta"><h3>SAMVAD</h3><p>Where conversations create clarity</p></div>
+          </button>
         </div>
       </div>
     </section>
@@ -205,6 +219,18 @@
       <header><strong data-modal-title>Reel</strong><button type="button" data-close>Close</button></header>
       <video controls playsinline></video>
     </div>
+  </div>
+  <div class="lightbox" data-lightbox aria-hidden="true" role="dialog" aria-modal="true" aria-label="Room image">
+    <button type="button" class="lightbox__close" data-lightbox-close aria-label="Close">Close</button>
+    <button type="button" class="lightbox__nav lightbox__nav--prev" data-lightbox-prev aria-label="Previous image">‹</button>
+    <figure class="lightbox__stage">
+      <img data-lightbox-img alt="">
+      <figcaption>
+        <strong data-lightbox-title></strong>
+        <span data-lightbox-caption></span>
+      </figcaption>
+    </figure>
+    <button type="button" class="lightbox__nav lightbox__nav--next" data-lightbox-next aria-label="Next image">›</button>
   </div>
   <script type="module" src="js/main.min.js"></script>
 </body>
