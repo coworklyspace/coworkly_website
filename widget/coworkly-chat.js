@@ -815,37 +815,67 @@
         });
     }
 
-    // Boot UI
-    if (state.session_id) {
-      showResume(state.name || '');
-    } else {
-      enterGuestChat();
-    }
+    var sessionRestored = false;
 
-    var sessionChecked = false;
-    function checkSessionIdle() {
-      if (sessionChecked || !state.session_id) return;
-      sessionChecked = true;
-      validateSession(state.session_id)
+    /** After refresh: if lead session exists, open chat logged-in and ready to ask. */
+    function restoreLoggedInSession() {
+      if (!state.session_id) {
+        enterGuestChat();
+        if (isDesktop() || state.open) setOpen(true);
+        return Promise.resolve(false);
+      }
+
+      setOpen(true);
+      resume.hidden = true;
+      resume.classList.add('cw-hidden');
+      thread.hidden = false;
+      thread.classList.remove('cw-hidden');
+      gate.hidden = true;
+      gate.classList.add('cw-hidden');
+      composer.hidden = true;
+      composer.classList.add('cw-hidden');
+      switchBtn.hidden = true;
+      clearThread();
+      addBubble(
+        'assistant',
+        'Welcome back' + (state.name ? ', ' + state.name : '') + ' — loading your chat…',
+        'cw-nudge'
+      );
+
+      return validateSession(state.session_id)
         .then(function (x) {
           if (!x.ok || !x.d.ok || !x.d.valid) {
             resetToGuest();
-            return;
+            return false;
           }
+          state.session_id = x.d.session_id || state.session_id;
           state.name = x.d.name || state.name || '';
-          state._messages = x.d.messages || [];
+          state.open = true;
           saveState(state);
-          showResume(state.name);
+          enterLoggedInChat(
+            x.d.messages && x.d.messages.length ? x.d.messages : null,
+            'Welcome back' + (state.name ? ', ' + state.name : '') + '. ' + GREETING
+          );
+          sessionRestored = true;
+          touchActivity();
+          try {
+            if (agentOnline) msgIn.focus();
+          } catch (e) {}
+          return true;
         })
-        .catch(function () {});
+        .catch(function () {
+          // Keep local session; still open composer so they can retry
+          enterLoggedInChat(null, 'Welcome back' + (state.name ? ', ' + state.name : '') + '. ' + GREETING);
+          sessionRestored = true;
+          return false;
+        });
     }
 
     launcher.addEventListener('pointerenter', warmApi, { once: true });
     launcher.addEventListener('focus', warmApi, { once: true });
     launcher.addEventListener('click', function () {
-      checkSessionIdle();
-      if (state.session_id && !resume.hidden) {
-        setOpen(true);
+      if (state.session_id && !sessionRestored) {
+        restoreLoggedInSession();
         return;
       }
       if (!state.session_id && thread.childNodes.length === 0) enterGuestChat();
@@ -856,6 +886,7 @@
     });
     switchBtn.addEventListener('click', function () {
       if (window.confirm('Log out of Coworkly chat?')) {
+        sessionRestored = false;
         resetToGuest();
         if (isDesktop()) setOpen(true);
         else setOpen(false);
@@ -863,36 +894,10 @@
     });
 
     continueBtn.addEventListener('click', function () {
-      if (!state.session_id) {
-        resetToGuest();
-        return;
-      }
-      continueBtn.disabled = true;
-      continueBtn.textContent = 'Loading…';
-      validateSession(state.session_id)
-        .then(function (x) {
-          continueBtn.disabled = false;
-          continueBtn.textContent = 'Continue chat';
-          if (!x.ok || !x.d.ok || !x.d.valid) {
-            showErr((x.d && x.d.error) || 'Session expired. Please login again.');
-            resetToGuest();
-            return;
-          }
-          state.session_id = x.d.session_id;
-          state.name = x.d.name || state.name;
-          saveState(state);
-          enterLoggedInChat(
-            x.d.messages && x.d.messages.length ? x.d.messages : null,
-            'Welcome back' + (state.name ? ', ' + state.name : '') + '. ' + GREETING
-          );
-        })
-        .catch(function () {
-          continueBtn.disabled = false;
-          continueBtn.textContent = 'Continue chat';
-          showErr('Network error. Please try again.');
-        });
+      restoreLoggedInSession();
     });
     reLoginBtn.addEventListener('click', function () {
+      sessionRestored = false;
       resetToGuest();
     });
 
@@ -986,15 +991,10 @@
         });
     });
 
-    // Desktop / tablet: open live agent on load. Mobile: only if previously open.
-    if (isDesktop()) {
-      setOpen(true);
-    } else if (state.open) {
-      setOpen(true);
-    }
-
-    startHealthPolling();
-    idle(checkSessionIdle, 2000);
+    // Boot: logged-in users reopen ready to chat; guests follow desktop/mobile open rules
+    restoreLoggedInSession().finally(function () {
+      startHealthPolling();
+    });
   }
 
   start();
