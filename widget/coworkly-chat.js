@@ -42,38 +42,64 @@
   function cleanUrl(u) {
     var url = String(u || '').trim();
     url = url.replace(/^https?:\/(?!\/)/i, 'https://'); // https//x -> https://x
-    url = url.replace(/[\]\)]+$/g, '');
+    url = url.replace(/[\]\)\[]+$/g, '');
+    url = url.replace(/^[\[\(]+/g, '');
     url = url.replace(/[.,;!?]+$/g, '');
     if (/^www\./i.test(url)) url = 'https://' + url;
     return url;
   }
 
+  function bestUrlFromBlob(blob) {
+    var urls = blob.match(/https?:\/\/[^\s\]\)]+/gi) || [];
+    if (!urls.length) {
+      var www = blob.match(/www\.[^\s\]\)\[]+/gi);
+      if (www && www[0]) return cleanUrl(www[0]);
+      return null;
+    }
+    var cleaned = urls.map(cleanUrl).filter(Boolean);
+    cleaned.sort(function (a, b) {
+      return b.length - a.length;
+    });
+    return cleaned[0] || null;
+  }
+
   /** Flatten broken/nested markdown links the model sometimes emits. */
   function normalizeAnswerText(text) {
     var s = String(text || '').replace(/\r\n/g, '\n');
-    // Fix https// missing colon slash
     s = s.replace(/https?:\/(?!\/)/gi, 'https://');
-    // Repeatedly unwrap [label](url) -> url (prefer real https URL)
+
+    // Collapse nested/broken markdown link blobs:
+    // [[www.x](https://x/](https://x](https://x/)) -> https://x/
+    s = s.replace(
+      /!?\[+[^\n\]]{0,120}?\]?\(+(?:https?:\/\/|www\.)[^\n]+?\)+/gi,
+      function (blob) {
+        return bestUrlFromBlob(blob) || blob;
+      }
+    );
+
+    // Proper [label](url) -> url
     var prev = '';
     var guard = 0;
-    while (s !== prev && guard < 12) {
+    while (s !== prev && guard < 8) {
       prev = s;
       guard += 1;
       s = s.replace(/!?\[([^\]]*)]\((https?:\/\/[^)\s]+)\)/gi, function (_, label, url) {
-        var u = cleanUrl(url);
-        var lab = String(label || '').trim();
-        // If label is already a domain/url, keep a single clean URL
-        if (/^(https?:\/\/|www\.)/i.test(lab) || /coworkly\.space/i.test(lab)) return u;
-        return u;
+        return cleanUrl(url);
       });
-      // Stray nested leftovers like [[url](url](url))
-      s = s.replace(/\[+/g, '[').replace(/]+/g, ']');
-      s = s.replace(/\[(https?:\/\/[^\]\s]+)]/gi, '$1');
-      s = s.replace(/\[(www\.[^\]\s]+)]/gi, 'https://$1');
+      s = s.replace(/\[+(https?:\/\/[^\]\s]+)\]+/gi, function (_, url) {
+        return cleanUrl(url);
+      });
+      s = s.replace(/\[+(www\.[^\]\s]+)\]+/gi, function (_, url) {
+        return cleanUrl(url);
+      });
     }
-    // Remove leftover unmatched brackets around URLs
-    s = s.replace(/\[(https?:\/\/[^\s\]]+)\]/gi, '$1');
-    s = s.replace(/[(\[]+(https?:\/\/[^)\]\s]+)[)\]]+/gi, '$1');
+
+    // Leftover bracket runs glued to URLs
+    s = s.replace(/[(\[]+(https?:\/\/[^)\]\s]+)[)\]]+/gi, function (_, url) {
+      return cleanUrl(url);
+    });
+    // Deduplicate accidental back-to-back identical URLs
+    s = s.replace(/(https?:\/\/[^\s]+)(\s*\1)+/gi, '$1');
     return s;
   }
 
