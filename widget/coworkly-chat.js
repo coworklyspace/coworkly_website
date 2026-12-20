@@ -1,4 +1,4 @@
-/*! Coworkly.space site chatbot — UI self-hosted on coworkly.space, API on llm.coworkly.space */
+/*! Coworkly.space site chatbot — theme-matched, guest-first, desktop auto-open */
 (function () {
   'use strict';
   if (window.__cwSiteChatLoaded) return;
@@ -6,7 +6,9 @@
 
   var API = 'https://llm.coworkly.space';
   var LEGAL = API + '/legal';
-  var KEY = 'cw_site_chat_v1';
+  var KEY = 'cw_site_chat_v2';
+  var DESKTOP_MQ = '(min-width: 768px)';
+  var GREETING = 'How can I help you?';
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -37,20 +39,21 @@
       localStorage.setItem(KEY, JSON.stringify(s));
     } catch (e) {}
   }
-
   function idle(fn, timeout) {
-    if (window.requestIdleCallback) {
-      window.requestIdleCallback(fn, { timeout: timeout || 1500 });
-    } else {
-      setTimeout(fn, 1);
+    if (window.requestIdleCallback) window.requestIdleCallback(fn, { timeout: timeout || 1500 });
+    else setTimeout(fn, 1);
+  }
+  function isDesktop() {
+    try {
+      return window.matchMedia(DESKTOP_MQ).matches;
+    } catch (e) {
+      return window.innerWidth >= 768;
     }
   }
-
   function warmApi() {
     if (window.__cwApiWarmed) return;
     window.__cwApiWarmed = true;
     try {
-      // Touch TLS/DNS early without waiting for a chat turn
       fetch(API + '/tools/rag_session.php?session_id=warmup', {
         method: 'GET',
         mode: 'cors',
@@ -67,9 +70,9 @@
       return;
     }
 
-    var state = loadState() || { open: false, session_id: null, name: '' };
+    var state = loadState() || { open: false, session_id: null, name: '', pending: null };
+    var pendingQuestion = state.pending || null;
 
-    // Reuse instant boot shell from inline head snippet when present
     var root = document.getElementById('cw-chat-root');
     var launcher = document.getElementById('cw-chat-boot-btn');
     if (!root) {
@@ -78,6 +81,9 @@
     } else {
       root.className = 'cw-chat-root';
     }
+    // Keep chat above site chrome / custom cursor stacking
+    document.body.appendChild(root);
+
     if (!launcher) {
       launcher = el('button', {
         type: 'button',
@@ -94,13 +100,13 @@
       if (launcher.parentNode !== root) root.appendChild(launcher);
     }
 
-    // Build panel after launcher is on screen (next frame)
-    var panel = el('div', { className: 'cw-chat-panel' });
+    var panel = el('div', { className: 'cw-chat-panel', role: 'dialog', 'aria-label': 'Coworkly chat' });
     panel.hidden = true;
 
     var header = el('div', { className: 'cw-chat-header' });
     var headerText = el('div', null, [
       el('strong', { text: 'Coworkly' }),
+      el('span', { className: 'cw-chat-live', text: 'Agent is live' }),
       el('span', { className: 'cw-chat-sub', text: 'Ask about our space · powered by COWORKLY AI' }),
     ]);
     var headerActions = el('div', { className: 'cw-chat-header-actions' });
@@ -118,26 +124,24 @@
     header.appendChild(headerActions);
 
     var body = el('div', { className: 'cw-chat-body' });
-    var gate = el('form', { className: 'cw-chat-gate' });
+    var gate = el('form', { className: 'cw-chat-gate cw-gate-card' });
+    gate.hidden = true;
     var resume = el('div', { className: 'cw-chat-resume' });
     resume.hidden = true;
     var thread = el('div', { className: 'cw-chat-thread' });
-    thread.hidden = true;
     var composer = el('form', { className: 'cw-chat-composer' });
-    composer.hidden = true;
     var err = el('p', { className: 'cw-chat-err' });
     err.hidden = true;
 
     var nameIn = el('input', { type: 'text', name: 'name', required: 'required', maxlength: '80', placeholder: 'Your name', autocomplete: 'name' });
-    var phoneIn = el('input', { type: 'tel', name: 'phone', required: 'required', maxlength: '20', placeholder: 'Phone number', autocomplete: 'tel' });
+    var phoneIn = el('input', { type: 'tel', name: 'phone', required: 'required', maxlength: '20', placeholder: 'Mobile number', autocomplete: 'tel' });
     var emailIn = el('input', { type: 'email', name: 'email', required: 'required', maxlength: '120', placeholder: 'Email', autocomplete: 'email' });
     var agreeCb = el('input', { type: 'checkbox', id: 'cw-agree', required: 'required' });
 
-    gate.appendChild(el('p', { className: 'cw-chat-lead', text: 'Tell us a bit about you to start. We’ll use this only to help with your Coworkly questions.' }));
+    gate.appendChild(el('p', { className: 'cw-chat-lead', text: 'Before I answer, share your details so we can follow up if needed.' }));
     gate.appendChild(nameIn);
     gate.appendChild(phoneIn);
     gate.appendChild(emailIn);
-
     var agreeLabel = el('label', { className: 'cw-chat-check' });
     agreeLabel.appendChild(agreeCb);
     agreeLabel.appendChild(document.createTextNode(' I agree to the '));
@@ -148,8 +152,7 @@
     agreeLabel.appendChild(el('a', { href: LEGAL + '/notice.html', target: '_blank', rel: 'noopener', text: 'DPDP Consent Notice' }));
     agreeLabel.appendChild(document.createTextNode('.'));
     gate.appendChild(agreeLabel);
-
-    var startBtn = el('button', { type: 'submit', className: 'cw-chat-primary', text: 'Start chat' });
+    var startBtn = el('button', { type: 'submit', className: 'cw-chat-primary', text: 'Continue' });
     gate.appendChild(startBtn);
 
     var resumeMsg = el('p', { className: 'cw-chat-lead', text: '' });
@@ -164,9 +167,9 @@
     composer.appendChild(msgIn);
     composer.appendChild(sendBtn);
 
-    body.appendChild(gate);
     body.appendChild(resume);
     body.appendChild(thread);
+    body.appendChild(gate);
     body.appendChild(composer);
     body.appendChild(err);
     panel.appendChild(header);
@@ -187,81 +190,105 @@
       while (thread.firstChild) thread.removeChild(thread.firstChild);
     }
 
-    function addBubble(role, text) {
-      var b = el('div', { className: 'cw-bubble cw-' + role, text: text });
+    function addBubble(role, text, extraClass) {
+      var cls = 'cw-bubble cw-' + role + (extraClass ? ' ' + extraClass : '');
+      var b = el('div', { className: cls, text: text });
       thread.appendChild(b);
       thread.scrollTop = thread.scrollHeight;
+      return b;
     }
 
     function setOpen(v) {
       state.open = !!v;
       panel.hidden = !v;
       launcher.hidden = !!v;
+      // Ensure widget is last in body so it wins hit-testing vs site chrome
+      if (v && root.parentNode === document.body) document.body.appendChild(root);
       saveState(state);
-      if (v) warmApi();
+      if (v) {
+        warmApi();
+        // Restore native cursor inside chat (site uses cursor:none + custom ring)
+        document.body.classList.add('cw-chat-open');
+        setTimeout(function () {
+          try { msgIn.focus(); } catch (e) {}
+        }, 40);
+      } else {
+        document.body.classList.remove('cw-chat-open');
+      }
     }
 
-    function showOnlyGate() {
-      gate.hidden = false;
-      resume.hidden = true;
-      thread.hidden = true;
-      composer.hidden = true;
-      switchBtn.hidden = true;
-    }
-
-    function showOnlyResume(name) {
-      gate.hidden = true;
+    function showResume(name) {
       resume.hidden = false;
+      resume.classList.remove('cw-hidden');
       thread.hidden = true;
+      thread.classList.add('cw-hidden');
+      gate.hidden = true;
+      gate.classList.add('cw-hidden');
       composer.hidden = true;
+      composer.classList.add('cw-hidden');
       switchBtn.hidden = true;
       resumeMsg.textContent =
         'Welcome back' + (name ? ', ' + name : '') + '. Continue your previous chat, or login again with new details.';
     }
 
-    function enterChatMode() {
-      gate.hidden = true;
+    function enterGuestChat() {
       resume.hidden = true;
+      resume.classList.add('cw-hidden');
       thread.hidden = false;
-      composer.hidden = false;
-      switchBtn.hidden = false;
-      gate.classList.add('cw-hidden');
-      resume.classList.add('cw-hidden');
       thread.classList.remove('cw-hidden');
+      gate.hidden = true;
+      gate.classList.add('cw-hidden');
+      composer.hidden = false;
       composer.classList.remove('cw-hidden');
+      switchBtn.hidden = true;
+      clearThread();
+      addBubble('assistant', GREETING, 'cw-greeting');
+      pendingQuestion = null;
+      state.pending = null;
+      saveState(state);
     }
 
-    function showGateFresh() {
-      showOnlyGate();
-      gate.classList.remove('cw-hidden');
+    function enterLoggedInChat(messages, welcome) {
+      resume.hidden = true;
       resume.classList.add('cw-hidden');
-      thread.classList.add('cw-hidden');
-      composer.classList.add('cw-hidden');
-      agreeCb.checked = false;
-    }
-
-    function resetToLogin() {
-      state.session_id = null;
-      state.name = '';
+      thread.hidden = false;
+      thread.classList.remove('cw-hidden');
+      gate.hidden = true;
+      gate.classList.add('cw-hidden');
+      composer.hidden = false;
+      composer.classList.remove('cw-hidden');
+      switchBtn.hidden = false;
       clearThread();
-      showErr('');
-      saveState(state);
-      showGateFresh();
-    }
-
-    function startChatUI(sessionId, name, welcome, messages) {
-      state.session_id = sessionId;
-      state.name = name || '';
-      saveState(state);
-      clearThread();
-      enterChatMode();
       if (messages && messages.length) {
         messages.forEach(function (m) {
           addBubble(m.role, m.content);
         });
       } else if (welcome) {
-        addBubble('assistant', welcome);
+        addBubble('assistant', welcome, 'cw-greeting');
+      } else {
+        addBubble('assistant', GREETING, 'cw-greeting');
       }
+    }
+
+    function showLeadGate() {
+      gate.hidden = false;
+      gate.classList.remove('cw-hidden');
+      composer.hidden = true;
+      composer.classList.add('cw-hidden');
+      switchBtn.hidden = true;
+      agreeCb.checked = false;
+      showErr('');
+      try { nameIn.focus(); } catch (e) {}
+    }
+
+    function resetToGuest() {
+      state.session_id = null;
+      state.name = '';
+      state.pending = null;
+      pendingQuestion = null;
+      saveState(state);
+      showErr('');
+      enterGuestChat();
     }
 
     function validateSession(sid) {
@@ -275,15 +302,87 @@
       });
     }
 
-    // Local UI first — network session check only when idle / first open
+    var STATUS_STEPS = [
+      { label: 'Thinking', after: 0 },
+      { label: 'Searching Coworkly notes', after: 700 },
+      { label: 'Analysing', after: 1800 },
+      { label: 'Drafting reply', after: 3200 },
+      { label: 'Almost ready', after: 5500 },
+    ];
+
+    function startStatusSteps() {
+      var box = el('div', { className: 'cw-bubble cw-assistant cw-status', 'aria-live': 'polite' });
+      var label = el('span', { className: 'cw-status-label', text: STATUS_STEPS[0].label });
+      var dots = el('span', { className: 'cw-status-dots', 'aria-hidden': 'true' });
+      box.appendChild(label);
+      box.appendChild(dots);
+      thread.appendChild(box);
+      thread.scrollTop = thread.scrollHeight;
+      var timers = [];
+      function setStep(i) {
+        label.style.animation = 'none';
+        void label.offsetWidth;
+        label.textContent = STATUS_STEPS[i].label;
+        label.style.animation = '';
+        thread.scrollTop = thread.scrollHeight;
+      }
+      for (var i = 1; i < STATUS_STEPS.length; i++) {
+        (function (idx) {
+          timers.push(setTimeout(function () { setStep(idx); }, STATUS_STEPS[idx].after));
+        })(i);
+      }
+      return {
+        remove: function () {
+          timers.forEach(clearTimeout);
+          if (box.parentNode) box.parentNode.removeChild(box);
+        },
+      };
+    }
+
+    function askCoworkly(question) {
+      sendBtn.disabled = true;
+      msgIn.disabled = true;
+      var status = startStatusSteps();
+      return fetch(API + '/tools/rag_chat.php', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ session_id: state.session_id, message: question }),
+      })
+        .then(function (r) {
+          return r.json().then(function (d) {
+            return { ok: r.ok, d: d };
+          });
+        })
+        .then(function (x) {
+          status.remove();
+          sendBtn.disabled = false;
+          msgIn.disabled = false;
+          msgIn.focus();
+          if (!x.ok || !x.d.ok) {
+            var msg = (x.d && x.d.error) || 'Could not get an answer.';
+            if (/session/i.test(msg)) {
+              showErr(msg);
+              resetToGuest();
+              return;
+            }
+            showErr(msg);
+            return;
+          }
+          addBubble('assistant', x.d.answer);
+        })
+        .catch(function () {
+          status.remove();
+          sendBtn.disabled = false;
+          msgIn.disabled = false;
+          showErr('Network error. Please try again.');
+        });
+    }
+
+    // Boot UI
     if (state.session_id) {
-      showOnlyResume(state.name || '');
-      gate.classList.add('cw-hidden');
-      resume.classList.remove('cw-hidden');
-      thread.classList.add('cw-hidden');
-      composer.classList.add('cw-hidden');
+      showResume(state.name || '');
     } else {
-      showGateFresh();
+      enterGuestChat();
     }
 
     var sessionChecked = false;
@@ -293,13 +392,13 @@
       validateSession(state.session_id)
         .then(function (x) {
           if (!x.ok || !x.d.ok || !x.d.valid) {
-            resetToLogin();
+            resetToGuest();
             return;
           }
           state.name = x.d.name || state.name || '';
-          saveState(state);
-          showOnlyResume(state.name);
           state._messages = x.d.messages || [];
+          saveState(state);
+          showResume(state.name);
         })
         .catch(function () {});
     }
@@ -308,17 +407,27 @@
     launcher.addEventListener('focus', warmApi, { once: true });
     launcher.addEventListener('click', function () {
       checkSessionIdle();
+      if (state.session_id && !resume.hidden) {
+        setOpen(true);
+        return;
+      }
+      if (!state.session_id && thread.childNodes.length === 0) enterGuestChat();
       setOpen(true);
     });
     closeBtn.addEventListener('click', function () {
       setOpen(false);
     });
     switchBtn.addEventListener('click', function () {
-      if (window.confirm('Log out of Coworkly chat?')) resetToLogin();
+      if (window.confirm('Log out of Coworkly chat?')) {
+        resetToGuest();
+        if (isDesktop()) setOpen(true);
+        else setOpen(false);
+      }
     });
+
     continueBtn.addEventListener('click', function () {
       if (!state.session_id) {
-        resetToLogin();
+        resetToGuest();
         return;
       }
       continueBtn.disabled = true;
@@ -329,14 +438,15 @@
           continueBtn.textContent = 'Continue chat';
           if (!x.ok || !x.d.ok || !x.d.valid) {
             showErr((x.d && x.d.error) || 'Session expired. Please login again.');
-            resetToLogin();
+            resetToGuest();
             return;
           }
-          startChatUI(
-            x.d.session_id,
-            x.d.name || state.name,
-            'Welcome back' + (x.d.name ? ', ' + x.d.name : '') + '. Ask anything about Coworkly.',
-            x.d.messages && x.d.messages.length ? x.d.messages : null
+          state.session_id = x.d.session_id;
+          state.name = x.d.name || state.name;
+          saveState(state);
+          enterLoggedInChat(
+            x.d.messages && x.d.messages.length ? x.d.messages : null,
+            'Welcome back' + (state.name ? ', ' + state.name : '') + '. ' + GREETING
           );
         })
         .catch(function () {
@@ -346,11 +456,27 @@
         });
     });
     reLoginBtn.addEventListener('click', function () {
-      resetToLogin();
+      resetToGuest();
     });
 
-    if (state.open) setOpen(true);
-    idle(checkSessionIdle, 2000);
+    composer.addEventListener('submit', function (e) {
+      e.preventDefault();
+      showErr('');
+      var q = msgIn.value.trim();
+      if (!q) return;
+      msgIn.value = '';
+      addBubble('user', q);
+
+      if (!state.session_id) {
+        pendingQuestion = q;
+        state.pending = q;
+        saveState(state);
+        addBubble('assistant', 'Happy to help — please share your name, mobile and email so I can answer.');
+        showLeadGate();
+        return;
+      }
+      askCoworkly(q);
+    });
 
     gate.addEventListener('submit', function (e) {
       e.preventDefault();
@@ -359,8 +485,14 @@
         showErr('Please agree to the Terms & Conditions to continue.');
         return;
       }
+      var q = pendingQuestion || state.pending;
+      if (!q) {
+        showErr('Please type your question first.');
+        enterGuestChat();
+        return;
+      }
       startBtn.disabled = true;
-      startBtn.textContent = 'Starting…';
+      startBtn.textContent = 'Signing in…';
       warmApi();
       fetch(API + '/tools/rag_lead.php', {
         method: 'POST',
@@ -380,112 +512,38 @@
         })
         .then(function (x) {
           startBtn.disabled = false;
-          startBtn.textContent = 'Start chat';
+          startBtn.textContent = 'Continue';
           if (!x.ok || !x.d.ok || !x.d.session_id) {
             showErr((x.d && x.d.error) || 'Could not start chat.');
             return;
           }
-          startChatUI(x.d.session_id, nameIn.value.trim(), x.d.message || 'Ask anything about Coworkly.', null);
+          state.session_id = x.d.session_id;
+          state.name = nameIn.value.trim();
+          state.pending = null;
+          pendingQuestion = null;
+          saveState(state);
+          gate.hidden = true;
+          gate.classList.add('cw-hidden');
+          composer.hidden = false;
+          composer.classList.remove('cw-hidden');
+          switchBtn.hidden = false;
+          askCoworkly(q);
         })
         .catch(function () {
           startBtn.disabled = false;
-          startBtn.textContent = 'Start chat';
+          startBtn.textContent = 'Continue';
           showErr('Network error. Please try again.');
         });
     });
 
-    var STATUS_STEPS = [
-      { label: 'Thinking', after: 0 },
-      { label: 'Searching Coworkly notes', after: 700 },
-      { label: 'Analysing', after: 1800 },
-      { label: 'Drafting reply', after: 3200 },
-      { label: 'Almost ready', after: 5500 },
-    ];
-
-    function startStatusSteps() {
-      var box = el('div', { className: 'cw-bubble cw-assistant cw-status', 'aria-live': 'polite' });
-      var label = el('span', { className: 'cw-status-label', text: STATUS_STEPS[0].label });
-      var dots = el('span', { className: 'cw-status-dots', 'aria-hidden': 'true' });
-      dots.appendChild(el('i'));
-      dots.appendChild(el('i'));
-      dots.appendChild(el('i'));
-      box.appendChild(label);
-      box.appendChild(dots);
-      thread.appendChild(box);
-      thread.scrollTop = thread.scrollHeight;
-
-      var timers = [];
-      function setStep(i) {
-        label.style.animation = 'none';
-        void label.offsetWidth;
-        label.textContent = STATUS_STEPS[i].label;
-        label.style.animation = '';
-        thread.scrollTop = thread.scrollHeight;
-      }
-      for (var i = 1; i < STATUS_STEPS.length; i++) {
-        (function (idx) {
-          timers.push(setTimeout(function () { setStep(idx); }, STATUS_STEPS[idx].after));
-        })(i);
-      }
-
-      return {
-        el: box,
-        stop: function () {
-          timers.forEach(clearTimeout);
-          timers = [];
-        },
-        remove: function () {
-          this.stop();
-          if (box.parentNode) box.parentNode.removeChild(box);
-        },
-      };
+    // Desktop / tablet: open live agent on load. Mobile: only if previously open.
+    if (isDesktop()) {
+      setOpen(true);
+    } else if (state.open) {
+      setOpen(true);
     }
 
-    composer.addEventListener('submit', function (e) {
-      e.preventDefault();
-      showErr('');
-      var q = msgIn.value.trim();
-      if (!q || !state.session_id) return;
-      msgIn.value = '';
-      addBubble('user', q);
-      sendBtn.disabled = true;
-      msgIn.disabled = true;
-      var status = startStatusSteps();
-
-      fetch(API + '/tools/rag_chat.php', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session_id: state.session_id, message: q }),
-      })
-        .then(function (r) {
-          return r.json().then(function (d) {
-            return { ok: r.ok, d: d };
-          });
-        })
-        .then(function (x) {
-          status.remove();
-          sendBtn.disabled = false;
-          msgIn.disabled = false;
-          msgIn.focus();
-          if (!x.ok || !x.d.ok) {
-            var msg = (x.d && x.d.error) || 'Could not get an answer.';
-            if (/session/i.test(msg)) {
-              showErr(msg);
-              resetToLogin();
-              return;
-            }
-            showErr(msg);
-            return;
-          }
-          addBubble('assistant', x.d.answer);
-        })
-        .catch(function () {
-          status.remove();
-          sendBtn.disabled = false;
-          msgIn.disabled = false;
-          showErr('Network error. Please try again.');
-        });
-    });
+    idle(checkSessionIdle, 2000);
   }
 
   start();

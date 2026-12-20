@@ -64,7 +64,10 @@ export function initMotion() {
       el.style.setProperty("--ry", (px * 8).toFixed(2) + "deg");
       el.style.setProperty("--rx", (-py * 8).toFixed(2) + "deg");
     }
-    cursor.classList.toggle("is-hot", Boolean(event.target.closest(hot)));
+    const overChat = Boolean(event.target.closest("#cw-chat-root, .cw-chat-root"));
+    cursor.style.opacity = overChat ? "0" : "";
+    cursor.style.visibility = overChat ? "hidden" : "";
+    cursor.classList.toggle("is-hot", !overChat && Boolean(event.target.closest(hot)));
   });
 
   const paint = () => {

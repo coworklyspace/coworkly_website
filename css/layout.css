@@ -225,6 +225,12 @@ body::after {
 }
 @media (hover: hover) and (pointer: fine) {
   body.has-cursor, body.has-cursor a, body.has-cursor button { cursor: none; }
+  /* Chat widget restores a real cursor — site custom ring sits behind it */
+  body.has-cursor .cw-chat-root,
+  body.has-cursor .cw-chat-root * { cursor: auto !important; }
+  body.has-cursor .cw-chat-root a,
+  body.has-cursor .cw-chat-root button { cursor: pointer !important; }
+  body.cw-chat-open .cursor { opacity: 0 !important; visibility: hidden !important; }
 }
 .card, .amenity, .plan, .stat, .reel, .btn, .story-panel {
   transition: transform 0.35s var(--ease-out), border-color 0.35s;
