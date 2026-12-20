@@ -9,6 +9,7 @@
   var KEY = 'cw_site_chat_v2';
   var DESKTOP_MQ = '(min-width: 768px)';
   var GREETING = 'How can I help you?';
+  var AGENT_ICON = '/widget/agent-icon.png';
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -104,11 +105,20 @@
     panel.hidden = true;
 
     var header = el('div', { className: 'cw-chat-header' });
-    var headerText = el('div', null, [
+    var agentAvatar = el('img', {
+      className: 'cw-chat-agent-icon',
+      src: AGENT_ICON,
+      alt: 'Coworkly agent',
+      width: '40',
+      height: '40',
+      decoding: 'async',
+    });
+    var headerText = el('div', { className: 'cw-chat-header-text' }, [
       el('strong', { text: 'Coworkly' }),
       el('span', { className: 'cw-chat-live', text: 'Agent is live' }),
       el('span', { className: 'cw-chat-sub', text: 'Ask about our space · powered by COWORKLY AI' }),
     ]);
+    var headerMain = el('div', { className: 'cw-chat-header-main' }, [agentAvatar, headerText]);
     var headerActions = el('div', { className: 'cw-chat-header-actions' });
     var switchBtn = el('button', {
       type: 'button',
@@ -120,7 +130,7 @@
     var closeBtn = el('button', { type: 'button', className: 'cw-chat-close', 'aria-label': 'Close', text: '×' });
     headerActions.appendChild(switchBtn);
     headerActions.appendChild(closeBtn);
-    header.appendChild(headerText);
+    header.appendChild(headerMain);
     header.appendChild(headerActions);
 
     var body = el('div', { className: 'cw-chat-body' });
@@ -191,8 +201,25 @@
     }
 
     function addBubble(role, text, extraClass) {
-      var cls = 'cw-bubble cw-' + role + (extraClass ? ' ' + extraClass : '');
-      var b = el('div', { className: cls, text: text });
+      if (role === 'assistant') {
+        var row = el('div', { className: 'cw-msg cw-msg-assistant' });
+        row.appendChild(
+          el('img', {
+            className: 'cw-msg-avatar',
+            src: AGENT_ICON,
+            alt: '',
+            width: '28',
+            height: '28',
+            decoding: 'async',
+          })
+        );
+        var cls = 'cw-bubble cw-assistant' + (extraClass ? ' ' + extraClass : '');
+        row.appendChild(el('div', { className: cls, text: text }));
+        thread.appendChild(row);
+        thread.scrollTop = thread.scrollHeight;
+        return row;
+      }
+      var b = el('div', { className: 'cw-bubble cw-' + role + (extraClass ? ' ' + extraClass : ''), text: text });
       thread.appendChild(b);
       thread.scrollTop = thread.scrollHeight;
       return b;
@@ -311,12 +338,24 @@
     ];
 
     function startStatusSteps() {
+      var row = el('div', { className: 'cw-msg cw-msg-assistant' });
+      row.appendChild(
+        el('img', {
+          className: 'cw-msg-avatar',
+          src: AGENT_ICON,
+          alt: '',
+          width: '28',
+          height: '28',
+          decoding: 'async',
+        })
+      );
       var box = el('div', { className: 'cw-bubble cw-assistant cw-status', 'aria-live': 'polite' });
       var label = el('span', { className: 'cw-status-label', text: STATUS_STEPS[0].label });
       var dots = el('span', { className: 'cw-status-dots', 'aria-hidden': 'true' });
       box.appendChild(label);
       box.appendChild(dots);
-      thread.appendChild(box);
+      row.appendChild(box);
+      thread.appendChild(row);
       thread.scrollTop = thread.scrollHeight;
       var timers = [];
       function setStep(i) {
@@ -334,7 +373,7 @@
       return {
         remove: function () {
           timers.forEach(clearTimeout);
-          if (box.parentNode) box.parentNode.removeChild(box);
+          if (row.parentNode) row.parentNode.removeChild(row);
         },
       };
     }
