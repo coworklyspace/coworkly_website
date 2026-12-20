@@ -30,6 +30,101 @@
     return n;
   }
 
+  function escapeHtml(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function linkifyEscaped(s) {
+    // s is already HTML-escaped plain text
+    return s.replace(
+      /(https?:\/\/[^\s<]+)|(www\.[^\s<]+)|(\+91[\s\-]?[0-9]{5}[\s\-]?[0-9]{5})|(tel:\+[0-9]+)/gi,
+      function (m) {
+        var href = m;
+        var label = m;
+        if (/^www\./i.test(m)) href = 'https://' + m;
+        if (/^\+91/.test(m)) {
+          href = 'tel:' + m.replace(/[\s\-]/g, '');
+        }
+        // trim common trailing punctuation from URLs
+        var trail = '';
+        if (/[.,);!?]$/.test(href) && !/^tel:/.test(href)) {
+          trail = href.slice(-1);
+          href = href.slice(0, -1);
+          label = label.slice(0, -1);
+        }
+        return (
+          '<a class="cw-link" href="' +
+          href +
+          '" target="_blank" rel="noopener noreferrer">' +
+          label +
+          '</a>' +
+          trail
+        );
+      }
+    );
+  }
+
+  function formatInline(escapedLine) {
+    var s = escapedLine;
+    // **bold**
+    s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+    // *italic* (avoid matching bold leftovers)
+    s = s.replace(/(^|[^*])\*(?!\s)(.+?)(?!\s)\*(?!\*)/g, '$1<em>$2</em>');
+    // `code`
+    s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
+    return linkifyEscaped(s);
+  }
+
+  /** Safe rich text for chat answers: links, bold/italic, lists, paragraphs. */
+  function formatMessageHtml(text) {
+    var raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    if (!raw) return '';
+    var lines = raw.split('\n');
+    var html = [];
+    var listItems = [];
+
+    function flushList() {
+      if (!listItems.length) return;
+      html.push('<ul class="cw-list">' + listItems.join('') + '</ul>');
+      listItems = [];
+    }
+
+    lines.forEach(function (line) {
+      var trimmed = line.trim();
+      if (!trimmed) {
+        flushList();
+        html.push('<div class="cw-gap"></div>');
+        return;
+      }
+      var bullet = trimmed.match(/^([-•*]|\d+\.)\s+(.+)$/);
+      if (bullet) {
+        listItems.push('<li>' + formatInline(escapeHtml(bullet[2])) + '</li>');
+        return;
+      }
+      flushList();
+      // Label: value lines (e.g. Phone / WhatsApp: ...)
+      var labeled = trimmed.match(/^([A-Za-z][A-Za-z0-9 /&+]{1,40}):\s+(.+)$/);
+      if (labeled) {
+        html.push(
+          '<p class="cw-p"><span class="cw-label">' +
+            escapeHtml(labeled[1]) +
+            ':</span> ' +
+            formatInline(escapeHtml(labeled[2])) +
+            '</p>'
+        );
+        return;
+      }
+      html.push('<p class="cw-p">' + formatInline(escapeHtml(trimmed)) + '</p>');
+    });
+    flushList();
+    return html.join('');
+  }
+
   function loadState() {
     try {
       return JSON.parse(localStorage.getItem(KEY) || 'null');
@@ -232,13 +327,18 @@
             decoding: 'async',
           })
         );
-        var cls = 'cw-bubble cw-assistant' + (extraClass ? ' ' + extraClass : '');
-        row.appendChild(el('div', { className: cls, text: text }));
+        var cls = 'cw-bubble cw-assistant cw-rich' + (extraClass ? ' ' + extraClass : '');
+        row.appendChild(el('div', { className: cls, html: formatMessageHtml(text) }));
         thread.appendChild(row);
         thread.scrollTop = thread.scrollHeight;
         return row;
       }
-      var b = el('div', { className: 'cw-bubble cw-' + role + (extraClass ? ' ' + extraClass : ''), text: text });
+      // User bubbles: keep plain text but still linkify URLs/phones
+      var userHtml = formatInline(escapeHtml(String(text || '')));
+      var b = el('div', {
+        className: 'cw-bubble cw-' + role + ' cw-rich' + (extraClass ? ' ' + extraClass : ''),
+        html: userHtml,
+      });
       thread.appendChild(b);
       thread.scrollTop = thread.scrollHeight;
       return b;
