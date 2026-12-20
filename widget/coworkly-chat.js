@@ -15,6 +15,10 @@
   var IDLE_NUDGE_MS = 5 * 60 * 1000;
   var IDLE_END_MS = 2 * 60 * 1000;
   var IDLE_RESET_MS = 6000;
+  var HEALTH_URL = API + '/tools/rag_health.php';
+  var HEALTH_POLL_MS = 30000;
+  var OFFLINE_MSG =
+    'Coworkly AI is offline right now (maintenance or restart). Questions are paused — try again shortly, or WhatsApp +91 98613 25389.';
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -235,7 +239,7 @@
     if (window.__cwApiWarmed) return;
     window.__cwApiWarmed = true;
     try {
-      fetch(API + '/tools/rag_session.php?session_id=warmup', {
+      fetch(HEALTH_URL, {
         method: 'GET',
         mode: 'cors',
         credentials: 'omit',
@@ -258,6 +262,9 @@
     var idleResetTimer = null;
     var idleNudged = false;
     var chatEnded = false;
+    var agentOnline = true;
+    var healthTimer = null;
+    var offlineBannerShown = false;
 
     var root = document.getElementById('cw-chat-root');
     var launcher = document.getElementById('cw-chat-boot-btn');
@@ -325,9 +332,10 @@
       title: 'Open Coworkly AI',
       text: 'Coworkly AI',
     });
+    var liveLabel = el('span', { className: 'cw-chat-live', text: 'Checking…' });
     var headerMeta = el('div', { className: 'cw-chat-header-meta' });
     headerMeta.appendChild(agentAvatar);
-    headerMeta.appendChild(el('span', { className: 'cw-chat-live', text: 'Agent is live' }));
+    headerMeta.appendChild(liveLabel);
     headerMeta.appendChild(el('span', { className: 'cw-chat-meta-sep', text: '·', 'aria-hidden': 'true' }));
     headerMeta.appendChild(document.createTextNode('powered by '));
     headerMeta.appendChild(aiLink);
@@ -336,6 +344,12 @@
     header.appendChild(headerMeta);
 
     var body = el('div', { className: 'cw-chat-body' });
+    var offlineBanner = el('div', {
+      className: 'cw-offline-banner',
+      text: OFFLINE_MSG,
+      role: 'status',
+    });
+    offlineBanner.hidden = true;
     var gate = el('form', { className: 'cw-chat-gate cw-gate-card' });
     gate.hidden = true;
     var resume = el('div', { className: 'cw-chat-resume' });
@@ -379,6 +393,7 @@
     composer.appendChild(msgIn);
     composer.appendChild(sendBtn);
 
+    body.appendChild(offlineBanner);
     body.appendChild(resume);
     body.appendChild(thread);
     body.appendChild(gate);
@@ -400,6 +415,75 @@
 
     function clearThread() {
       while (thread.firstChild) thread.removeChild(thread.firstChild);
+    }
+
+    function applyOnlineUi() {
+      root.classList.toggle('cw-offline', !agentOnline);
+      liveLabel.className = agentOnline ? 'cw-chat-live' : 'cw-chat-live cw-is-offline';
+      liveLabel.textContent = agentOnline ? 'Agent is live' : 'Agent offline';
+      if (launcher) {
+        launcher.textContent = agentOnline ? 'Chat with us' : 'Chat offline';
+        launcher.classList.toggle('cw-launcher-offline', !agentOnline);
+      }
+      offlineBanner.hidden = agentOnline;
+      msgIn.disabled = !agentOnline || chatEnded;
+      sendBtn.disabled = !agentOnline || chatEnded;
+      nameIn.disabled = !agentOnline;
+      phoneIn.disabled = !agentOnline;
+      emailIn.disabled = !agentOnline;
+      agreeCb.disabled = !agentOnline;
+      startBtn.disabled = !agentOnline;
+      if (!agentOnline) {
+        msgIn.placeholder = 'Agent offline — questions paused';
+        clearIdleTimers();
+      } else {
+        msgIn.placeholder = 'Ask about Coworkly…';
+        if (!chatEnded) touchActivity();
+      }
+    }
+
+    function setAgentOnline(online) {
+      var next = !!online;
+      var changed = next !== agentOnline;
+      agentOnline = next;
+      applyOnlineUi();
+      if (!agentOnline && changed && !offlineBannerShown && !thread.hidden) {
+        offlineBannerShown = true;
+        addBubble('assistant', OFFLINE_MSG, 'cw-nudge');
+      }
+      if (agentOnline) offlineBannerShown = false;
+    }
+
+    function checkHealth() {
+      return fetch(HEALTH_URL, {
+        method: 'GET',
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+      })
+        .then(function (r) {
+          return r
+            .json()
+            .then(function (d) {
+              var ok = !!(r.ok && d && d.ok && d.status === 'live');
+              setAgentOnline(ok);
+              return ok;
+            })
+            .catch(function () {
+              setAgentOnline(false);
+              return false;
+            });
+        })
+        .catch(function () {
+          setAgentOnline(false);
+          return false;
+        });
+    }
+
+    function startHealthPolling() {
+      if (healthTimer) clearInterval(healthTimer);
+      checkHealth();
+      healthTimer = setInterval(checkHealth, HEALTH_POLL_MS);
     }
 
     function playNotifySound() {
@@ -525,11 +609,14 @@
       saveState(state);
       if (v) {
         warmApi();
+        checkHealth();
         // Restore native cursor inside chat (site uses cursor:none + custom ring)
         document.body.classList.add('cw-chat-open');
-        if (!chatEnded) touchActivity();
+        if (!chatEnded && agentOnline) touchActivity();
         setTimeout(function () {
-          try { msgIn.focus(); } catch (e) {}
+          try {
+            if (agentOnline) msgIn.focus();
+          } catch (e) {}
         }, 40);
       } else {
         document.body.classList.remove('cw-chat-open');
@@ -674,6 +761,10 @@
     }
 
     function askCoworkly(question) {
+      if (!agentOnline) {
+        showErr('Coworkly AI is offline. Please try again shortly.');
+        return Promise.resolve();
+      }
       sendBtn.disabled = true;
       msgIn.disabled = true;
       var status = startStatusSteps();
@@ -691,9 +782,19 @@
           status.remove();
           sendBtn.disabled = false;
           msgIn.disabled = false;
-          msgIn.focus();
+          if (agentOnline) {
+            try { msgIn.focus(); } catch (e) {}
+          }
           if (!x.ok || !x.d.ok) {
             var msg = (x.d && x.d.error) || 'Could not get an answer.';
+            if (
+              (x.d && x.d.status === 'maintenance') ||
+              /maintenance|unavailable|busy|offline/i.test(msg)
+            ) {
+              setAgentOnline(false);
+              showErr(msg);
+              return;
+            }
             if (/session/i.test(msg)) {
               showErr(msg);
               resetToGuest();
@@ -709,7 +810,8 @@
           status.remove();
           sendBtn.disabled = false;
           msgIn.disabled = false;
-          showErr('Network error. Please try again.');
+          setAgentOnline(false);
+          showErr('Coworkly AI is unreachable right now. Questions are paused.');
         });
     }
 
@@ -800,6 +902,10 @@
     composer.addEventListener('submit', function (e) {
       e.preventDefault();
       if (chatEnded) return;
+      if (!agentOnline) {
+        showErr('Coworkly AI is offline. Questions are paused.');
+        return;
+      }
       showErr('');
       var q = msgIn.value.trim();
       if (!q) return;
@@ -820,6 +926,10 @@
 
     gate.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (!agentOnline) {
+        showErr('Coworkly AI is offline. Please try again shortly.');
+        return;
+      }
       showErr('');
       if (!agreeCb.checked) {
         showErr('Please agree to the Terms & Conditions to continue.');
@@ -883,6 +993,7 @@
       setOpen(true);
     }
 
+    startHealthPolling();
     idle(checkSessionIdle, 2000);
   }
 
