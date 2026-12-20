@@ -12,6 +12,9 @@
   var AGENT_ICON = '/widget/agent-icon.png';
   var BRAND_LOGO = '/assets/brand/logo-wordmark.png';
   var AI_URL = 'https://llm.coworkly.space/';
+  var IDLE_NUDGE_MS = 5 * 60 * 1000;
+  var IDLE_END_MS = 2 * 60 * 1000;
+  var IDLE_RESET_MS = 6000;
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -250,6 +253,11 @@
 
     var state = loadState() || { open: false, session_id: null, name: '', pending: null };
     var pendingQuestion = state.pending || null;
+    var idleNudgeTimer = null;
+    var idleEndTimer = null;
+    var idleResetTimer = null;
+    var idleNudged = false;
+    var chatEnded = false;
 
     var root = document.getElementById('cw-chat-root');
     var launcher = document.getElementById('cw-chat-boot-btn');
@@ -394,6 +402,90 @@
       while (thread.firstChild) thread.removeChild(thread.firstChild);
     }
 
+    function playNotifySound() {
+      try {
+        var Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        var ctx = new Ctx();
+        var now = ctx.currentTime;
+        function tone(freq, start, dur) {
+          var o = ctx.createOscillator();
+          var g = ctx.createGain();
+          o.type = 'sine';
+          o.frequency.value = freq;
+          g.gain.setValueAtTime(0.0001, now + start);
+          g.gain.exponentialRampToValueAtTime(0.1, now + start + 0.02);
+          g.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
+          o.connect(g);
+          g.connect(ctx.destination);
+          o.start(now + start);
+          o.stop(now + start + dur + 0.02);
+        }
+        tone(880, 0, 0.16);
+        tone(1174.7, 0.18, 0.22);
+        setTimeout(function () {
+          try { ctx.close(); } catch (e) {}
+        }, 600);
+      } catch (e) {}
+    }
+
+    function clearIdleTimers() {
+      if (idleNudgeTimer) clearTimeout(idleNudgeTimer);
+      if (idleEndTimer) clearTimeout(idleEndTimer);
+      if (idleResetTimer) clearTimeout(idleResetTimer);
+      idleNudgeTimer = null;
+      idleEndTimer = null;
+      idleResetTimer = null;
+    }
+
+    function touchActivity() {
+      if (chatEnded) return;
+      idleNudged = false;
+      clearIdleTimers();
+      idleNudgeTimer = setTimeout(onIdleNudge, IDLE_NUDGE_MS);
+    }
+
+    function onIdleNudge() {
+      if (chatEnded || thread.hidden) return;
+      idleNudged = true;
+      if (panel.hidden) setOpen(true);
+      addBubble(
+        'assistant',
+        'Still there? Anything else you’d like to ask about Coworkly?',
+        'cw-nudge'
+      );
+      playNotifySound();
+      idleEndTimer = setTimeout(onIdleEnd, IDLE_END_MS);
+    }
+
+    function onIdleEnd() {
+      if (chatEnded) return;
+      chatEnded = true;
+      clearIdleTimers();
+      if (panel.hidden) setOpen(true);
+      addBubble(
+        'assistant',
+        'Thank you for chatting with Coworkly. Have a great day — start a new chat anytime.',
+        'cw-nudge'
+      );
+      playNotifySound();
+      state.session_id = null;
+      state.name = '';
+      state.pending = null;
+      pendingQuestion = null;
+      saveState(state);
+      composer.hidden = true;
+      composer.classList.add('cw-hidden');
+      gate.hidden = true;
+      gate.classList.add('cw-hidden');
+      switchBtn.hidden = true;
+      idleResetTimer = setTimeout(function () {
+        chatEnded = false;
+        enterGuestChat();
+        touchActivity();
+      }, IDLE_RESET_MS);
+    }
+
     function addBubble(role, text, extraClass) {
       if (role === 'assistant') {
         var row = el('div', { className: 'cw-msg cw-msg-assistant' });
@@ -435,6 +527,7 @@
         warmApi();
         // Restore native cursor inside chat (site uses cursor:none + custom ring)
         document.body.classList.add('cw-chat-open');
+        if (!chatEnded) touchActivity();
         setTimeout(function () {
           try { msgIn.focus(); } catch (e) {}
         }, 40);
@@ -508,6 +601,8 @@
     }
 
     function resetToGuest() {
+      chatEnded = false;
+      clearIdleTimers();
       state.session_id = null;
       state.name = '';
       state.pending = null;
@@ -515,6 +610,7 @@
       saveState(state);
       showErr('');
       enterGuestChat();
+      touchActivity();
     }
 
     function validateSession(sid) {
@@ -607,6 +703,7 @@
             return;
           }
           addBubble('assistant', x.d.answer);
+          touchActivity();
         })
         .catch(function () {
           status.remove();
@@ -697,13 +794,18 @@
       resetToGuest();
     });
 
+    msgIn.addEventListener('input', function () {
+      touchActivity();
+    });
     composer.addEventListener('submit', function (e) {
       e.preventDefault();
+      if (chatEnded) return;
       showErr('');
       var q = msgIn.value.trim();
       if (!q) return;
       msgIn.value = '';
       addBubble('user', q);
+      touchActivity();
 
       if (!state.session_id) {
         pendingQuestion = q;
