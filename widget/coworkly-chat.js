@@ -39,50 +39,105 @@
       .replace(/'/g, '&#39;');
   }
 
-  function linkifyEscaped(s) {
-    // s is already HTML-escaped plain text
-    return s.replace(
-      /(https?:\/\/[^\s<]+)|(www\.[^\s<]+)|(\+91[\s\-]?[0-9]{5}[\s\-]?[0-9]{5})|(tel:\+[0-9]+)/gi,
-      function (m) {
-        var href = m;
-        var label = m;
-        if (/^www\./i.test(m)) href = 'https://' + m;
-        if (/^\+91/.test(m)) {
-          href = 'tel:' + m.replace(/[\s\-]/g, '');
-        }
-        // trim common trailing punctuation from URLs
-        var trail = '';
-        if (/[.,);!?]$/.test(href) && !/^tel:/.test(href)) {
-          trail = href.slice(-1);
-          href = href.slice(0, -1);
-          label = label.slice(0, -1);
-        }
-        return (
-          '<a class="cw-link" href="' +
-          href +
-          '" target="_blank" rel="noopener noreferrer">' +
-          label +
-          '</a>' +
-          trail
-        );
-      }
+  function cleanUrl(u) {
+    var url = String(u || '').trim();
+    url = url.replace(/^https?:\/(?!\/)/i, 'https://'); // https//x -> https://x
+    url = url.replace(/[\]\)]+$/g, '');
+    url = url.replace(/[.,;!?]+$/g, '');
+    if (/^www\./i.test(url)) url = 'https://' + url;
+    return url;
+  }
+
+  /** Flatten broken/nested markdown links the model sometimes emits. */
+  function normalizeAnswerText(text) {
+    var s = String(text || '').replace(/\r\n/g, '\n');
+    // Fix https// missing colon slash
+    s = s.replace(/https?:\/(?!\/)/gi, 'https://');
+    // Repeatedly unwrap [label](url) -> url (prefer real https URL)
+    var prev = '';
+    var guard = 0;
+    while (s !== prev && guard < 12) {
+      prev = s;
+      guard += 1;
+      s = s.replace(/!?\[([^\]]*)]\((https?:\/\/[^)\s]+)\)/gi, function (_, label, url) {
+        var u = cleanUrl(url);
+        var lab = String(label || '').trim();
+        // If label is already a domain/url, keep a single clean URL
+        if (/^(https?:\/\/|www\.)/i.test(lab) || /coworkly\.space/i.test(lab)) return u;
+        return u;
+      });
+      // Stray nested leftovers like [[url](url](url))
+      s = s.replace(/\[+/g, '[').replace(/]+/g, ']');
+      s = s.replace(/\[(https?:\/\/[^\]\s]+)]/gi, '$1');
+      s = s.replace(/\[(www\.[^\]\s]+)]/gi, 'https://$1');
+    }
+    // Remove leftover unmatched brackets around URLs
+    s = s.replace(/\[(https?:\/\/[^\s\]]+)\]/gi, '$1');
+    s = s.replace(/[(\[]+(https?:\/\/[^)\]\s]+)[)\]]+/gi, '$1');
+    return s;
+  }
+
+  function makeLink(href, label) {
+    var h = cleanUrl(href);
+    var lab = label || h;
+    if (!/^https?:\/\//i.test(h) && !/^tel:/i.test(h)) return escapeHtml(lab);
+    return (
+      '<a class="cw-link" href="' +
+      escapeHtml(h) +
+      '" target="_blank" rel="noopener noreferrer">' +
+      escapeHtml(lab) +
+      '</a>'
     );
   }
 
-  function formatInline(escapedLine) {
-    var s = escapedLine;
-    // **bold**
+  function linkifyEscaped(s) {
+    // s is HTML-escaped plain text (may include <strong> etc. already)
+    // Protect existing tags
+    var parts = [];
+    var out = s.replace(/(<[^>]+>)/g, function (tag) {
+      parts.push(tag);
+      return '\u0000' + (parts.length - 1) + '\u0000';
+    });
+    out = out.replace(
+      /(https?:\/\/[^\s<]+)|(www\.[^\s<]+)|(\+91[\s\-]?[0-9]{5}[\s\-]?[0-9]{5})/gi,
+      function (m) {
+        if (/^\+91/.test(m)) {
+          var tel = 'tel:' + m.replace(/[\s\-]/g, '');
+          return makeLink(tel, m);
+        }
+        var href = cleanUrl(m);
+        var label = href.replace(/^https?:\/\//i, '');
+        return makeLink(href, label);
+      }
+    );
+    out = out.replace(/\u0000(\d+)\u0000/g, function (_, i) {
+      return parts[Number(i)] || '';
+    });
+    return out;
+  }
+
+  function formatInline(rawLine) {
+    // Work on unescaped text: pull markdown links first into placeholders
+    var s = String(rawLine || '');
+    var held = [];
+    s = s.replace(/!?\[([^\]]*)]\((https?:\/\/[^)\s]+)\)/gi, function (_, label, url) {
+      held.push(makeLink(url, label && label.trim() ? label.trim() : cleanUrl(url)));
+      return '\u0001' + (held.length - 1) + '\u0001';
+    });
+    s = escapeHtml(s);
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
-    // *italic* (avoid matching bold leftovers)
     s = s.replace(/(^|[^*])\*(?!\s)(.+?)(?!\s)\*(?!\*)/g, '$1<em>$2</em>');
-    // `code`
     s = s.replace(/`([^`]+)`/g, '<code>$1</code>');
-    return linkifyEscaped(s);
+    s = linkifyEscaped(s);
+    s = s.replace(/\u0001(\d+)\u0001/g, function (_, i) {
+      return held[Number(i)] || '';
+    });
+    return s;
   }
 
   /** Safe rich text for chat answers: links, bold/italic, lists, paragraphs. */
   function formatMessageHtml(text) {
-    var raw = String(text || '').replace(/\r\n/g, '\n').trim();
+    var raw = normalizeAnswerText(text).trim();
     if (!raw) return '';
     var lines = raw.split('\n');
     var html = [];
@@ -103,23 +158,22 @@
       }
       var bullet = trimmed.match(/^([-•*]|\d+\.)\s+(.+)$/);
       if (bullet) {
-        listItems.push('<li>' + formatInline(escapeHtml(bullet[2])) + '</li>');
+        listItems.push('<li>' + formatInline(bullet[2]) + '</li>');
         return;
       }
       flushList();
-      // Label: value lines (e.g. Phone / WhatsApp: ...)
       var labeled = trimmed.match(/^([A-Za-z][A-Za-z0-9 /&+]{1,40}):\s+(.+)$/);
       if (labeled) {
         html.push(
           '<p class="cw-p"><span class="cw-label">' +
             escapeHtml(labeled[1]) +
             ':</span> ' +
-            formatInline(escapeHtml(labeled[2])) +
+            formatInline(labeled[2]) +
             '</p>'
         );
         return;
       }
-      html.push('<p class="cw-p">' + formatInline(escapeHtml(trimmed)) + '</p>');
+      html.push('<p class="cw-p">' + formatInline(trimmed) + '</p>');
     });
     flushList();
     return html.join('');
