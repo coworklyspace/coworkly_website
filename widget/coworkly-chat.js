@@ -10,6 +10,8 @@
   var DESKTOP_MQ = '(min-width: 768px)';
   var GREETING = 'How can I help you?';
   var AGENT_ICON = '/widget/agent-icon.png';
+  var BRAND_LOGO = '/assets/brand/logo-wordmark.png';
+  var AI_URL = 'https://llm.coworkly.space/';
 
   function el(tag, attrs, kids) {
     var n = document.createElement(tag);
@@ -113,10 +115,27 @@
       height: '40',
       decoding: 'async',
     });
+    var brandLogo = el('img', {
+      className: 'cw-chat-brand-logo',
+      src: BRAND_LOGO,
+      alt: 'Coworkly',
+      decoding: 'async',
+    });
+    var aiLink = el('a', {
+      className: 'cw-chat-ai-link',
+      href: AI_URL,
+      target: '_blank',
+      rel: 'noopener noreferrer',
+      title: 'Open Coworkly AI',
+      text: 'Coworkly AI',
+    });
+    var powered = el('span', { className: 'cw-chat-sub' });
+    powered.appendChild(document.createTextNode('Ask about our space · powered by '));
+    powered.appendChild(aiLink);
     var headerText = el('div', { className: 'cw-chat-header-text' }, [
-      el('strong', { text: 'Coworkly' }),
+      brandLogo,
       el('span', { className: 'cw-chat-live', text: 'Agent is live' }),
-      el('span', { className: 'cw-chat-sub', text: 'Ask about our space · powered by COWORKLY AI' }),
+      powered,
     ]);
     var headerMain = el('div', { className: 'cw-chat-header-main' }, [agentAvatar, headerText]);
     var headerActions = el('div', { className: 'cw-chat-header-actions' });
