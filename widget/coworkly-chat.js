@@ -381,12 +381,10 @@
     var startBtn = el('button', { type: 'submit', className: 'cw-chat-primary', text: 'Continue' });
     gate.appendChild(startBtn);
 
-    var resumeMsg = el('p', { className: 'cw-chat-lead', text: '' });
-    var continueBtn = el('button', { type: 'button', className: 'cw-chat-primary', text: 'Continue chat' });
-    var reLoginBtn = el('button', { type: 'button', className: 'cw-chat-secondary', text: 'Login again' });
-    resume.appendChild(resumeMsg);
-    resume.appendChild(continueBtn);
-    resume.appendChild(reLoginBtn);
+    // Resume gate removed — logged-in sessions auto-open ready to chat
+    resume.hidden = true;
+    resume.classList.add('cw-hidden');
+    resume.style.display = 'none';
 
     var msgIn = el('input', { type: 'text', name: 'q', maxlength: '1200', placeholder: 'Ask about Coworkly…', autocomplete: 'off' });
     var sendBtn = el('button', { type: 'submit', className: 'cw-chat-send', text: 'Send' });
@@ -623,18 +621,9 @@
       }
     }
 
-    function showResume(name) {
-      resume.hidden = false;
-      resume.classList.remove('cw-hidden');
-      thread.hidden = true;
-      thread.classList.add('cw-hidden');
-      gate.hidden = true;
-      gate.classList.add('cw-hidden');
-      composer.hidden = true;
-      composer.classList.add('cw-hidden');
-      switchBtn.hidden = true;
-      resumeMsg.textContent =
-        'Welcome back' + (name ? ', ' + name : '') + '. Continue your previous chat, or login again with new details.';
+    /** Legacy no-op: never show continue/login-again; restore chat instead. */
+    function showResume() {
+      restoreLoggedInSession();
     }
 
     function enterGuestChat() {
@@ -891,14 +880,6 @@
         if (isDesktop()) setOpen(true);
         else setOpen(false);
       }
-    });
-
-    continueBtn.addEventListener('click', function () {
-      restoreLoggedInSession();
-    });
-    reLoginBtn.addEventListener('click', function () {
-      sessionRestored = false;
-      resetToGuest();
     });
 
     msgIn.addEventListener('input', function () {
