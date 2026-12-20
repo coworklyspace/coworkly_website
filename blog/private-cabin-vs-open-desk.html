@@ -132,8 +132,17 @@
   <link rel="stylesheet" href="/css/layout.css">
   <link rel="stylesheet" href="/css/components.css">
   <link rel="stylesheet" href="/css/blog.css">
+  <link rel="preconnect" href="https://llm.coworkly.space" crossorigin>
+  <link rel="dns-prefetch" href="https://llm.coworkly.space">
+  <link rel="preload" href="/widget/coworkly-chat.css" as="style">
+  <link rel="preload" href="/widget/coworkly-chat.js" as="script">
+  <link rel="stylesheet" href="/widget/coworkly-chat.css">
+  <style id="cw-chat-critical">.cw-chat-root{position:fixed;right:16px;bottom:76px;z-index:2147483000;font-family:Inter,system-ui,sans-serif}.cw-chat-launcher{border:0;border-radius:999px;padding:.85rem 1.15rem;background:#0b6e4f;color:#fff;font-weight:600;font-size:.95rem;box-shadow:0 10px 30px rgba(11,110,79,.35);cursor:pointer}@media (max-width:480px){.cw-chat-root{right:10px;bottom:72px}}</style>
+  <script src="/widget/coworkly-chat.js" defer></script>
 </head>
 <body data-page="blog" data-slug="private-cabin-vs-open-desk">
+<script>(function(){if(document.getElementById("cw-chat-root"))return;var d=document.createElement("div");d.id="cw-chat-root";d.className="cw-chat-root";d.innerHTML='<button type="button" class="cw-chat-launcher" id="cw-chat-boot-btn" aria-label="Open Coworkly chat">Chat with us</button>';document.body.appendChild(d);})();</script>
+
 <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NFXW36PJ" height="0" width="0" style="display:none;visibility:hidden" title="Google Tag Manager"></iframe></noscript>
   <a class="skip-link" href="#main">Skip to content</a>
   <div data-include="/partials/nav.html"></div>
@@ -248,8 +257,5 @@
   </main>
   <div data-include="/partials/footer.html"></div>
   <script type="module" src="/js/main.min.js"></script>
-
-<link rel="stylesheet" href="https://llm.coworkly.space/widget/coworkly-chat.css?v=6" />
-<script src="https://llm.coworkly.space/widget/coworkly-chat.js?v=6" defer></script>
 </body>
 </html>
